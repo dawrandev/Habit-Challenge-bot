@@ -11,6 +11,7 @@ use App\Services\CompletionService;
 use App\Services\DisputeService;
 use App\Services\DueTaskService;
 use App\Services\VerificationService;
+use App\Support\Clock;
 use Illuminate\Http\Request;
 
 class CompletionController extends Controller
@@ -55,6 +56,15 @@ class CompletionController extends Controller
     public function late(Request $request, DueTaskService $tasks)
     {
         return $tasks->present($tasks->late($request->user()));
+    }
+
+    /**
+     * Bugungi BARCHA vazifalar (duel + missiya) holati bilan — Home ekrani
+     * "Bugun" ro'yxati uchun: qaysi odatga isbot kerak, qaysi biri yuborilgan.
+     */
+    public function today(Request $request, DueTaskService $tasks)
+    {
+        return $tasks->present($tasks->tasks($request->user(), Clock::todayLocal()->toDateString()));
     }
 
     public function queue(Request $request)

@@ -23,7 +23,37 @@ import QuestsPage from './pages/QuestsPage'
 import QuestPage from './pages/QuestPage'
 import NewQuestPage from './pages/NewQuestPage'
 import AcceptQuestPage from './pages/AcceptQuestPage'
-import { getStartParam } from './lib/telegram'
+import Toaster from './components/Toaster'
+import { getStartParam, setBackButton } from './lib/telegram'
+
+/** Bosh bo'limlar — ularda Telegram "orqaga" tugmasi yashiriladi. */
+const ROOTS = new Set(['/', '/quests', '/activity', '/chat', '/profile'])
+
+/** Yaratish formalarida pastki menyu yo'q — tasodifan bosib, yozilgan yo'qolmasin. */
+const NO_NAV = ['/new', '/quest/new', '/about']
+
+/**
+ * Telegram'ning tizim "orqaga" tugmasi — har ichki sahifada. Android'da
+ * apparat "orqaga" ham shu yerga keladi (avval butun ilova yopilib qolardi).
+ */
+function BackButtonController() {
+  const location = useLocation()
+  const navigate = useNavigate()
+
+  useEffect(() => {
+    if (ROOTS.has(location.pathname)) {
+      setBackButton(null)
+      return
+    }
+    setBackButton(() => {
+      const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0
+      if (idx > 0) navigate(-1)
+      else navigate('/', { replace: true })
+    })
+  }, [location.pathname, navigate])
+
+  return null
+}
 
 /**
  * Deep-link taklif:
@@ -71,7 +101,7 @@ function TabbedApp() {
           </Routes>
         </AnimatePresence>
       </main>
-      <BottomNav />
+      {!NO_NAV.includes(location.pathname) && <BottomNav />}
     </div>
   )
 }
@@ -80,6 +110,8 @@ export default function App() {
   return (
     <BrowserRouter>
       <StartParamHandler />
+      <BackButtonController />
+      <Toaster />
       <Routes>
         {/* To'liq ekran (navigatsiyasiz) */}
         <Route path="/invite/:token" element={<AcceptInvitePage />} />

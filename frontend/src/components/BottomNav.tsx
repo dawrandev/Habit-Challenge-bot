@@ -1,6 +1,8 @@
 import { NavLink } from 'react-router-dom'
 import { motion } from 'motion/react'
 import { useTranslation } from 'react-i18next'
+import { useVerifyQueue } from '../lib/api'
+import { haptic } from '../lib/telegram'
 
 /*
  * Ilgari 2-tab qattiq `/battle/1` ga ketardi — har foydalanuvchini 1-duelga
@@ -16,6 +18,11 @@ const tabs = [
 
 export default function BottomNav() {
   const { t } = useTranslation()
+  // Raqib isboti tekshiruvni kutyapti — buni faqat tabga kirib bilish mumkin edi
+  const { data: queue } = useVerifyQueue()
+  const badges: Partial<Record<(typeof tabs)[number]['key'], number>> = {
+    activity: queue?.length ?? 0,
+  }
   return (
     <nav className="sticky bottom-0 z-10 border-t border-line bg-surface/95 backdrop-blur">
       <div className="mx-auto flex max-w-md items-stretch justify-between px-2 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
@@ -23,7 +30,8 @@ export default function BottomNav() {
           <NavLink
             key={tab.key}
             to={tab.to}
-            className="relative flex flex-1 flex-col items-center gap-1 rounded-xl py-1.5 text-[10px]"
+            onClick={() => haptic.select()}
+            className="relative flex min-h-11 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[11px] font-medium"
           >
             {({ isActive }) => (
               <>
@@ -34,6 +42,11 @@ export default function BottomNav() {
                 >
                   {tab.icon}
                 </motion.span>
+                {!!badges[tab.key] && (
+                  <span className="absolute top-0 left-1/2 ml-2 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-reject px-1 text-[10px] leading-none font-bold text-white ring-2 ring-surface">
+                    {badges[tab.key]! > 9 ? '9+' : badges[tab.key]}
+                  </span>
+                )}
                 <span className={isActive ? 'text-you' : 'text-muted'}>
                   {t(`nav.${tab.key}`)}
                 </span>

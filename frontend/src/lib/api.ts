@@ -63,6 +63,8 @@ export type Battle = {
   invite_token: string
   /** Jazo chegarasi, % — shu yoki undan kam bajargan jazolanadi (SPEC §17) */
   penalty_threshold?: number
+  /** Taslim bo'lgan / bekor qilgan o'yinchi */
+  forfeited_by?: number | null
 }
 
 export type ProofType = 'camera' | 'screenshot'
@@ -164,6 +166,9 @@ export type BattleResult = {
   winner: User | null
   is_draw: boolean
   you_won: boolean
+  /** Taslim bo'lish bilan tugagan bo'lsa — kim taslim bo'ldi */
+  forfeited_by?: number | null
+  you_forfeited?: boolean
   /** G'olibning yutug'i (durangda null — unda ikkalasi bir-biriga, obligations'da) */
   prize?: string | null
   penalty?: string | null
@@ -238,6 +243,11 @@ export const useBattle = (id: number | string) =>
   useQuery({
     queryKey: ['battle', String(id)],
     queryFn: () => apiFetch<BattleDetail>(`/battles/${id}`),
+    // Raqibni kutayotganda (taklif/kelishuv) ekran o'zi yangilansin
+    refetchInterval: (q) => {
+      const status = q.state.data?.battle.status
+      return status === 'pending' || status === 'negotiating' ? 8_000 : false
+    },
   })
 
 export const useToday = (id: number | string) =>
@@ -265,19 +275,74 @@ export const useVerifyQueue = () =>
   useQuery({
     queryKey: ['verify-queue'],
     queryFn: () => apiFetch<QueueItem[]>('/verify-queue'),
+    // Raqib isbot yuborsa — ilova ochiq turganda ham ko'rinsin
+    refetchInterval: 60_000,
   })
+
+/** Bugungi barcha vazifalar (duel + missiya) — Home "Bugun" ro'yxati. */
+export const useTodayTasks = () =>
+  useQuery({
+    queryKey: ['today-tasks'],
+    queryFn: () => apiFetch<LateTask[]>('/today-tasks'),
+  })
+
+// ---- Saqlangan odatlar -------------------------------------------------------
+export type SavedHabit = {
+  id: number
+  template_key: string | null
+  name: string
+  description: string | null
+  icon: string
+  cadence: 'daily' | 'weekly_days'
+  weekdays: number[] | null
+  proof_type: ProofType
+  remind_at: string | null
+  last_used_at: string | null
+}
+
+export const useHabits = () =>
+  useQuery({
+    queryKey: ['habits'],
+    queryFn: () => apiFetch<SavedHabit[]>('/habits'),
+    staleTime: 60_000,
+  })
+
+export function useDeleteHabit() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: number) => apiFetch(`/habits/${id}`, { method: 'DELETE' }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['habits'] }),
+  })
+}
+
+/** Taslim bo'lish (faol duel) yoki bekor qilish (boshlanmagan). */
+export function useForfeit(battleId: number | string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () =>
+      apiFetch<{ ok: boolean; status: string }>(`/battles/${battleId}/forfeit`, { method: 'POST' }),
+    onSuccess: () => {
+      invalidateBattle(qc, battleId)
+      qc.invalidateQueries({ queryKey: ['today-tasks'] })
+      qc.invalidateQueries({ queryKey: ['verify-queue'] })
+    },
+  })
+}
 
 export const useMessages = (id: number | string, enabled = true) =>
   useQuery({
     queryKey: ['messages', String(id)],
     queryFn: () => apiFetch<ChatMsg[]>(`/battles/${id}/messages`),
     enabled,
+    refetchInterval: 6_000,
   })
 
 // ---- Mutations ------------------------------------------------------------
 export function useSubmitProof(battleId: number | string) {
   const qc = useQueryClient()
   return useMutation({
+    // Sahifa xatoni o'zi ko'rsatadi (qayta yuborish tugmasi bilan)
+    meta: { silentError: true },
     mutationFn: (vars: { challengeId: number; blob: Blob; note?: string; day?: string }) => {
       const fd = new FormData()
       fd.append('challenge_id', String(vars.challengeId))
@@ -291,6 +356,7 @@ export function useSubmitProof(battleId: number | string) {
       qc.invalidateQueries({ queryKey: ['today', String(battleId)] })
       qc.invalidateQueries({ queryKey: ['battle', String(battleId)] })
       qc.invalidateQueries({ queryKey: ['late-tasks'] })
+      qc.invalidateQueries({ queryKey: ['today-tasks'] })
     },
   })
 }
@@ -355,13 +421,17 @@ export function useCreateBattle() {
       start_date: string
       end_date: string
       challenges: ChallengeInput[]
-      stakes: StakeTexts
+      /** Garov ixtiyoriy — null bo'lsa garovsiz duel, darhol boshlanadi */
+      stakes: StakeTexts | null
     }) =>
       apiFetch<{ battle: Battle; invite_token: string }>('/battles', {
         method: 'POST',
         body: JSON.stringify(vars),
       }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['battles'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['battles'] })
+      qc.invalidateQueries({ queryKey: ['habits'] })
+    },
   })
 }
 
@@ -384,7 +454,8 @@ export const useInvite = (token: string) =>
 export function useAcceptInvite() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (vars: { token: string; stakes?: StakeTexts }) =>
+    /** stakes.agree — yaratuvchining shartlariga rozi, duel darhol boshlanadi */
+    mutationFn: (vars: { token: string; stakes?: StakeTexts | { agree: true; prize?: string } }) =>
       apiFetch<{ ok: boolean; battle_id: number }>(`/battles/${vars.token}/accept`, {
         method: 'POST',
         body: JSON.stringify({ stakes: vars.stakes ?? null }),
@@ -395,6 +466,8 @@ export function useAcceptInvite() {
       qc.invalidateQueries({ queryKey: ['battle'] })
       qc.invalidateQueries({ queryKey: ['today'] })
       qc.invalidateQueries({ queryKey: ['invite'] })
+      qc.invalidateQueries({ queryKey: ['habits'] })
+      qc.invalidateQueries({ queryKey: ['today-tasks'] })
     },
   })
 }
@@ -403,6 +476,7 @@ function invalidateBattle(qc: ReturnType<typeof useQueryClient>, battleId: numbe
   qc.invalidateQueries({ queryKey: ['battle', String(battleId)] })
   qc.invalidateQueries({ queryKey: ['today', String(battleId)] })
   qc.invalidateQueries({ queryKey: ['battles'] })
+  qc.invalidateQueries({ queryKey: ['today-tasks'] })
 }
 
 export function useAddChallenge(battleId: number | string) {

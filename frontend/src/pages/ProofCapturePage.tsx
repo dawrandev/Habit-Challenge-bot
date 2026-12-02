@@ -7,8 +7,10 @@ import {
 } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { useTranslation } from 'react-i18next'
-import { useSubmitProof } from '../lib/api'
-import { useSubmitQuestProof } from '../lib/quests'
+import { useQuery } from '@tanstack/react-query'
+import { apiFetch, useSubmitProof, type BattleDetail } from '../lib/api'
+import { useSubmitQuestProof, type QuestDetail } from '../lib/quests'
+import { haptic } from '../lib/telegram'
 import GraceBanner from '../components/GraceBanner'
 
 type Phase =
@@ -19,6 +21,7 @@ type Phase =
   | 'ready'
   | 'captured'
   | 'sending'
+  | 'failed' // yuborilmadi — surat saqlanadi, qayta yuborish mumkin
   | 'sent'
 
 export default function ProofCapturePage() {
@@ -37,6 +40,32 @@ export default function ProofCapturePage() {
   const battleMut = useSubmitProof(id!)
   const questMut = useSubmitQuestProof(id!)
   const submitMut = isQuest ? questMut : battleMut
+
+  // Qaysi odat isbotlanyapti — sarlavha uchun. Kalitlar useBattle/useQuest
+  // bilan bir xil: odatda kesh oldingi sahifadan tayyor, qo'shimcha so'rov yo'q.
+  const battleQ = useQuery({
+    queryKey: ['battle', String(id)],
+    queryFn: () => apiFetch<BattleDetail>(`/battles/${id}`),
+    enabled: !isQuest && !!id,
+  })
+  const questQ = useQuery({
+    queryKey: ['quest', String(id)],
+    queryFn: () => apiFetch<QuestDetail>(`/quests/${id}`),
+    enabled: isQuest && !!id,
+  })
+  const ctxTitle = isQuest ? questQ.data?.quest.title : battleQ.data?.battle.title
+  const habit = (isQuest ? questQ.data?.challenges : battleQ.data?.challenges)?.find(
+    (c) => String(c.id) === challengeId,
+  )
+  const habitName = habit ? (habit.template_key ? t(`tpl.${habit.template_key}`) : habit.name) : null
+  const lateDate = lateDay ? dayMonth(lateDay) : null
+
+  function dayMonth(iso: string) {
+    const [, m, d] = iso.split('-')
+    const months = t('flowDates.months', { returnObjects: true }) as unknown
+    const name = Array.isArray(months) ? String(months[Number(m) - 1] ?? m) : m
+    return t('flowDates.dayMonth', { d: Number(d), m: name })
+  }
 
   const videoRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -158,10 +187,13 @@ export default function ProofCapturePage() {
         day: lateDay,
       })
       stopCamera()
+      haptic.success()
       setPhase('sent')
       setTimeout(() => navigate(-1), 900)
     } catch {
-      setPhase('captured')
+      // Surat saqlanadi — qayta yuborish bitta bosish (xato toast'i global)
+      haptic.error()
+      setPhase('failed')
     }
   }
 
@@ -175,27 +207,33 @@ export default function ProofCapturePage() {
         onChange={onFile}
       />
 
-      {/* Header */}
-      <div className="flex items-center justify-between px-5 pt-[max(1rem,env(safe-area-inset-top))] pb-3">
+      {/* Header — qaysi odat va qaysi kun uchun */}
+      <div className="flex items-center gap-3 px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3">
         <button
           type="button"
           onClick={() => navigate(-1)}
-          className="grid h-9 w-9 place-items-center rounded-full bg-white/10 text-text"
+          className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white/10 text-text"
           aria-label={t('proof.cancel')}
         >
           ✕
         </button>
-        <span className="font-display text-lg text-text">
-          {lateDay ? t('late.proofTitle') : t('proof.title')}
-        </span>
-        <span className="w-9" />
-      </div>
-
-      {lateDay && (
-        <div className="mx-5 mb-3 rounded-2xl border border-witness/40 bg-witness/10 px-4 py-2.5 text-center text-sm text-text">
-          🕊 {t('late.proofFor', { date: lateDay.split('-').reverse().slice(0, 2).join('.') })}
+        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+          {habit && (
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white/10 text-xl">
+              {habit.icon}
+            </span>
+          )}
+          <div className="min-w-0">
+            <p className="truncate font-display text-base text-text">
+              {habitName ?? (lateDay ? t('late.proofTitle') : t('proof2.today'))}
+            </p>
+            <p className={`truncate text-xs ${lateDay ? 'text-witness' : 'text-white/60'}`}>
+              {lateDate ? `🕊 ${t('proof2.forYesterday', { date: lateDate })}` : t('proof2.today')}
+              {ctxTitle && ` · ${ctxTitle}`}
+            </p>
+          </div>
         </div>
-      )}
+      </div>
 
       {/* Kamera / skrinshot / preview */}
       <div className="relative flex-1 overflow-hidden">
@@ -204,10 +242,10 @@ export default function ProofCapturePage() {
             ref={videoRef}
             playsInline
             muted
-            className={`h-full w-full object-cover ${facing === 'user' ? '-scale-x-100' : ''} ${phase === 'captured' || phase === 'sending' || phase === 'sent' ? 'hidden' : ''}`}
+            className={`h-full w-full object-cover ${facing === 'user' ? '-scale-x-100' : ''} ${phase === 'captured' || phase === 'sending' || phase === 'failed' || phase === 'sent' ? 'hidden' : ''}`}
           />
         )}
-        {shot && (phase === 'captured' || phase === 'sending' || phase === 'sent') && (
+        {shot && (phase === 'captured' || phase === 'sending' || phase === 'failed' || phase === 'sent') && (
           <img src={shot} alt="" className="h-full w-full object-contain" />
         )}
         <canvas ref={canvasRef} className="hidden" />
@@ -216,7 +254,7 @@ export default function ProofCapturePage() {
         {phase === 'ready' && (
           <div className="pointer-events-none absolute inset-x-0 bottom-4 text-center">
             <span className="rounded-full bg-black/50 px-3 py-1.5 text-sm text-white/90 backdrop-blur">
-              {t('proof.hint')}
+              {t('proof2.hint')}
             </span>
           </div>
         )}
@@ -226,13 +264,14 @@ export default function ProofCapturePage() {
           <div className="absolute inset-0 grid place-items-center px-8 text-center">
             <div>
               <p className="mb-3 text-5xl">🖼</p>
-              <p className="mb-5 text-sm text-muted">{t('crud.proofScreenshot')}</p>
+              <p className="mb-1 font-display text-lg text-text">{t('proof2.pickTitle')}</p>
+              <p className="mb-5 text-sm text-muted">{t('proof2.pickHint')}</p>
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="rounded-2xl bg-you px-6 py-3 font-semibold text-bg transition active:scale-95"
+                className="min-h-12 rounded-2xl bg-you px-6 py-3 font-semibold text-bg transition active:scale-95"
               >
-                🖼 {t('crud.proofScreenshot')}
+                🖼 {t('proof2.pick')}
               </button>
             </div>
           </div>
@@ -252,14 +291,19 @@ export default function ProofCapturePage() {
                 {phase === 'denied' ? t('proof.permissionTitle') : t('proof.noCamera')}
               </p>
               {phase === 'denied' && (
-                <p className="text-sm text-muted">{t('proof.permissionBody')}</p>
+                <>
+                  <p className="text-sm text-muted">{t('proof2.permissionBody')}</p>
+                  <p className="mt-3 rounded-2xl border border-line bg-surface px-4 py-3 text-left text-xs text-muted">
+                    💡 {t('proof2.permissionHow')}
+                  </p>
+                </>
               )}
               <button
                 type="button"
                 onClick={phase === 'denied' ? () => startCamera() : () => navigate(-1)}
-                className="mt-5 rounded-2xl bg-you px-6 py-3 font-semibold text-bg transition active:scale-95"
+                className="mt-5 min-h-12 rounded-2xl bg-you px-6 py-3 font-semibold text-bg transition active:scale-95"
               >
-                {phase === 'denied' ? t('proof.capture') : t('proof.cancel')}
+                {phase === 'denied' ? t('proof2.tryAgain') : t('proof.cancel')}
               </button>
             </div>
           </div>
@@ -302,7 +346,7 @@ export default function ProofCapturePage() {
                   : 'border-white/20 bg-white/10 text-white'
               } ${torchSupported ? '' : 'pointer-events-none opacity-30'}`}
             >
-              {torchOn ? '🔦' : '⚡'}
+              🔦
             </button>
 
             {/* Shutter (markaz) */}
@@ -329,9 +373,22 @@ export default function ProofCapturePage() {
 
         {/* Yuborishdan oldingi lahza — isbot qaysi kunga tushishi shu yerda
             aytilishi kerak, aks holda foydalanuvchi keyin bilib qoladi */}
-        {(phase === 'captured' || phase === 'sending') && <GraceBanner />}
+        {(phase === 'captured' || phase === 'sending' || phase === 'failed') && <GraceBanner />}
 
-        {(phase === 'captured' || phase === 'sending') && (
+        {phase === 'failed' && (
+          <div
+            role="alert"
+            className="mb-3 flex items-start gap-2.5 rounded-2xl border border-reject/40 bg-reject/10 px-4 py-2.5"
+          >
+            <span className="shrink-0 text-base leading-tight">⚠️</span>
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-reject">{t('proof2.failed')}</p>
+              <p className="text-xs text-white/70">{t('proof2.failedHint')}</p>
+            </div>
+          </div>
+        )}
+
+        {(phase === 'captured' || phase === 'sending' || phase === 'failed') && (
           <input
             value={note}
             onChange={(e) => setNote(e.target.value)}
@@ -342,23 +399,27 @@ export default function ProofCapturePage() {
           />
         )}
 
-        {(phase === 'captured' || phase === 'sending') && (
+        {(phase === 'captured' || phase === 'sending' || phase === 'failed') && (
           <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={retake}
               disabled={phase === 'sending'}
-              className="flex-1 rounded-2xl border border-line bg-surface py-3.5 font-medium text-text transition active:scale-[0.98] disabled:opacity-50"
+              className="min-h-12 flex-1 rounded-2xl border border-line bg-surface py-3.5 font-medium text-text transition active:scale-[0.98] disabled:opacity-50"
             >
-              {t('proof.retake')}
+              {t('proof2.retake')}
             </button>
             <button
               type="button"
               onClick={submit}
               disabled={phase === 'sending'}
-              className="flex-1 rounded-2xl bg-you py-3.5 font-display text-lg text-bg shadow-[0_8px_30px_rgba(246,176,30,0.35)] transition active:scale-[0.98] disabled:opacity-70"
+              className="min-h-12 flex-1 rounded-2xl bg-you py-3.5 font-display text-lg text-bg shadow-[0_8px_30px_rgba(246,176,30,0.35)] transition active:scale-[0.98] disabled:opacity-70"
             >
-              {phase === 'sending' ? t('proof.sending') : t('proof.submit')}
+              {phase === 'sending'
+                ? t('proof.sending')
+                : phase === 'failed'
+                  ? `↻ ${t('proof2.retry')}`
+                  : t('proof.submit')}
             </button>
           </div>
         )}

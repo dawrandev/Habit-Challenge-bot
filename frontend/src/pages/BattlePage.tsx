@@ -10,15 +10,19 @@ import GraceBanner from '../components/GraceBanner'
 import LateTasks from '../components/LateTasks'
 import StakesCard from '../components/StakesCard'
 import StakesNegotiation from '../components/StakesNegotiation'
+import InviteShareCard from '../components/InviteShareCard'
+import ForfeitButton from '../components/ForfeitButton'
 import {
   useBattle,
   useDeleteChallenge,
   useDisputeMut,
   useRespondChallenge,
   useToday,
+  useVerifyQueue,
   type Challenge,
   type PlayerScore,
 } from '../lib/api'
+import { confirmAction, haptic } from '../lib/telegram'
 
 /* Ball 0 dan nishonga sanalib chiqadi */
 function useCountUp(target: number, duration = 1000) {
@@ -45,12 +49,6 @@ function fmt(n: number) {
   return Number.isInteger(n) ? String(n) : n.toFixed(1)
 }
 
-function timeLeft(endDate: string) {
-  const end = new Date(`${endDate}T23:59:59`)
-  const secs = Math.max((end.getTime() - Date.now()) / 1000, 0)
-  return { d: Math.floor(secs / 86400), h: Math.floor((secs % 86400) / 3600) }
-}
-
 function Avatar({
   initials,
   color,
@@ -62,10 +60,9 @@ function Avatar({
 }) {
   const ring = color === 'you' ? 'ring-you' : 'ring-rival'
   const text = color === 'you' ? 'text-you' : 'text-rival'
-  const glow = color === 'you' ? 'avatar-glow-you' : 'avatar-glow-rival'
   return (
     <div
-      className={`grid h-12 w-12 place-items-center overflow-hidden rounded-full bg-surface-2 ring-2 ${ring} ${text} ${glow} font-display text-xl`}
+      className={`grid h-12 w-12 place-items-center overflow-hidden rounded-full bg-surface-2 ring-2 ${ring} ${text} font-display text-xl`}
     >
       {photo ? (
         <img src={photo} alt="" className="h-full w-full object-cover" />
@@ -115,8 +112,7 @@ function ScoreNumber({
       </span>
     )
   }
-  const dim =
-    color === 'you' ? 'text-you glow-pulse-you' : 'text-rival glow-pulse-rival'
+  const dim = color === 'you' ? 'text-you/70' : 'text-rival/70'
   return <span className={`${base} ${dim}`}>{fmt(display)}</span>
 }
 
@@ -128,11 +124,11 @@ function TugOfWar({ you, rival }: { you: number; rival: number }) {
     <div className="relative">
       <div className="flex h-4 w-full overflow-hidden rounded-full bg-surface-2">
         <div
-          className="bar-breathe-you h-full transition-[width] duration-700 ease-out"
+          className="h-full transition-[width] duration-700 ease-out"
           style={{ width: `${youPct}%`, background: 'linear-gradient(90deg,#b5810f,#f6b01e)' }}
         />
         <div
-          className="bar-breathe-rival h-full flex-1 transition-[width] duration-700 ease-out"
+          className="h-full flex-1 transition-[width] duration-700 ease-out"
           style={{ background: 'linear-gradient(90deg,#7c5cff,#4a37a0)' }}
         />
       </div>
@@ -148,18 +144,19 @@ function statusChip(status: string | null, t: (k: string) => string) {
   if (status === 'approved' || status === 'auto_approved')
     return { cls: 'bg-approve/15 text-approve', label: `✓ ${t('battle.done')}` }
   if (status === 'pending')
-    return { cls: 'bg-muted/15 text-muted', label: '⏳' }
+    return { cls: 'bg-surface-2 text-muted', label: `⏳ ${t('today.waiting')}` }
   if (status === 'rejected')
-    return { cls: 'bg-reject/15 text-reject', label: `✕ ${t('verify.reject')}` }
-  return { cls: 'bg-you/15 text-you', label: t('battle.needProof') }
+    return { cls: 'bg-you text-bg', label: `📸 ${t('today.resend')}` }
+  return { cls: 'bg-you text-bg', label: `📸 ${t('today.send')}` }
 }
 
 export default function BattlePage() {
   const { id } = useParams()
   const navigate = useNavigate()
   const { t } = useTranslation()
-  const { data, isLoading } = useBattle(id!)
+  const { data, isLoading, isError } = useBattle(id!)
   const { data: today } = useToday(id!)
+  const { data: queue } = useVerifyQueue()
   const [chOpen, setChOpen] = useState(false)
   const [editCh, setEditCh] = useState<Challenge | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -177,6 +174,27 @@ export default function BattlePage() {
   useEffect(() => {
     if (preStart) setNegotiationOpen(true)
   }, [preStart])
+
+  if (isError && !data) {
+    return (
+      <PageTransition>
+        <div className="grid flex-1 place-items-center px-8 text-center">
+          <div>
+            <div className="mb-3 text-5xl">🤷</div>
+            <p className="mb-1 font-display text-xl">{t('battle.notFound')}</p>
+            <p className="mb-5 text-sm text-muted">{t('battle.notFoundHint')}</p>
+            <button
+              type="button"
+              onClick={() => navigate('/', { replace: true })}
+              className="min-h-12 rounded-2xl bg-you px-6 font-semibold text-bg"
+            >
+              {t('nav.home')}
+            </button>
+          </div>
+        </div>
+      </PageTransition>
+    )
+  }
 
   if (isLoading || !data) {
     return (
@@ -201,7 +219,7 @@ export default function BattlePage() {
   // jarima = bajarilgan − sof ball, o'tkazilgan kun = jarima ÷ 0.5
   const myStat = scoreMath(me)
   const rivalStat = scoreMath(rival)
-  const tl = timeLeft(data.battle.end_date)
+  const tl = { d: data.days_left, h: data.hours_left }
 
   const statusText =
     diff > 0
@@ -215,8 +233,29 @@ export default function BattlePage() {
 
   // Duel tugagan bo'lsa jonli tablo o'rniga yakuniy natija turadi
   const finished = data.battle.status !== 'active' && data.result !== null
+  const cancelled = data.battle.status === 'cancelled'
   const negotiating = !!data.stakes && (preStart || negotiationOpen)
-  const rivalName = rival?.user.first_name ?? '—'
+  const hasRival = data.players.length > 1
+  const rivalName = rival?.user.first_name ?? t('home.noRivalYet')
+  const live = data.battle.status === 'active'
+  // Garovsiz duel raqibni kutyapti — taklif yuborish asosiy ish
+  const awaitingRival = !data.stakes && data.battle.status === 'pending' && !hasRival
+  const toVerify = (queue ?? []).filter(
+    (q) => q.context.key === 'battle' && q.context.id === data.battle.id,
+  ).length
+  // Taslim bo'lsam raqibga uning yutug'ini beraman; jazo — kelishilgani
+  const rivalPrize =
+    data.stakes?.prize.chosen?.text ??
+    data.stakes?.prize.options.find((o) => !o.is_mine)?.text ??
+    null
+  const agreedPenalty = data.stakes?.penalty.chosen?.text ?? null
+
+  const openProof = (challenge: Challenge) => {
+    haptic.tap()
+    navigate(
+      `/battle/${data.battle.id}/proof/${challenge.id}?type=${challenge.proof_type ?? 'camera'}`,
+    )
+  }
 
   return (
     <PageTransition>
@@ -227,32 +266,54 @@ export default function BattlePage() {
           </p>
           <h1 className="font-display text-2xl">{data.battle.title}</h1>
         </div>
-        <div className="flex items-center gap-2">
-          {!finished && !negotiating && data.late_day && (
-            <div className="rounded-full border border-witness/40 bg-witness/10 px-3 py-1.5 text-xs text-witness">
-              🕊 {t('late.lastDay')}
-            </div>
+        <div className="flex shrink-0 items-center gap-2">
+          {hasRival && (
+            <button
+              type="button"
+              onClick={() => navigate(`/battle/${data.battle.id}/chat`)}
+              className="grid h-10 w-10 place-items-center rounded-full border border-line bg-surface transition active:scale-90"
+              aria-label={t('nav.chat')}
+            >
+              💬
+            </button>
           )}
-          {!finished && !negotiating && !data.late_day && (
-            <div className="rounded-full border border-line bg-surface px-3 py-1.5 text-right">
-              <p className="text-[10px] tracking-wide text-muted uppercase">
-                {t('battle.endsIn')}
-              </p>
-              <p className="tabular font-mono text-sm text-you">
-                {t('battle.timeLeft', { d: tl.d, h: tl.h })}
-              </p>
-            </div>
+          {!finished && !cancelled && (
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(true)}
+              className="grid h-10 w-10 place-items-center rounded-full border border-line bg-surface text-muted transition active:scale-90"
+              aria-label={t('crud.settings')}
+            >
+              ⚙️
+            </button>
           )}
-          <button
-            type="button"
-            onClick={() => setSettingsOpen(true)}
-            className="grid h-9 w-9 place-items-center rounded-full border border-line bg-surface text-muted transition active:scale-90"
-            aria-label={t('crud.settings')}
-          >
-            ⚙️
-          </button>
         </div>
       </header>
+
+      {/* Qolgan vaqt — sarlavha ostida, to'liq so'z bilan */}
+      {live && !negotiating && (
+        <p className="-mt-2 px-5 pb-3 text-xs text-muted">
+          ⏱ {t('battle.endsIn')}:{' '}
+          <span className="tabular font-mono text-text">{t('battle.timeLeft', { d: tl.d, h: tl.h })}</span>
+        </p>
+      )}
+
+      {cancelled && (
+        <section className="px-5">
+          <div className="rounded-2xl border border-line bg-surface p-5 text-center">
+            <div className="mb-2 text-4xl">🚫</div>
+            <p className="font-display text-lg">{t('forfeit.cancelledTitle')}</p>
+            <p className="mt-1 text-sm text-muted">{t('forfeit.cancelledHint')}</p>
+            <button
+              type="button"
+              onClick={() => navigate('/new')}
+              className="mt-4 min-h-12 w-full rounded-2xl bg-you font-semibold text-bg"
+            >
+              ⚔️ {t('home.createBattle')}
+            </button>
+          </div>
+        </section>
+      )}
 
       {negotiating && data.stakes ? (
         <StakesNegotiation
@@ -262,6 +323,15 @@ export default function BattlePage() {
           onChat={() => navigate(`/battle/${data.battle.id}/chat`)}
           onDone={() => setNegotiationOpen(false)}
         />
+      ) : cancelled ? null : awaitingRival ? (
+        <section className="space-y-3 px-5">
+          <div className="rounded-2xl border border-line bg-surface p-5 text-center">
+            <div className="mb-2 text-4xl">⏳</div>
+            <p className="font-display text-lg">{t('battle.waitingRival')}</p>
+            <p className="mt-1 text-sm text-muted">{t('battle.waitingRivalHint')}</p>
+          </div>
+          <InviteShareCard token={data.battle.invite_token} title={data.battle.title} />
+        </section>
       ) : finished && data.result ? (
         <>
           <BattleResultCard
@@ -279,8 +349,8 @@ export default function BattlePage() {
           />
         </>
       ) : (
-      <section className="rise-in px-5" style={{ animationDelay: '0.02s' }}>
-        <div className="rounded-3xl border border-line bg-surface p-5 shadow-2xl shadow-black/40">
+      <section className="px-5">
+        <div className="rounded-3xl border border-line bg-surface p-5 shadow-xl shadow-black/30">
           <div className="flex items-center justify-between gap-2">
             <div className="flex w-14 shrink-0 flex-col items-center gap-2">
               <Avatar
@@ -299,7 +369,7 @@ export default function BattlePage() {
                 leading={diff >= 0}
                 sizeCls={scoreSize}
               />
-              <span className="vs-pulse mb-1.5 font-display text-base text-muted">
+              <span className="mb-1.5 font-display text-base text-muted">
                 vs
               </span>
               <ScoreNumber
@@ -334,7 +404,7 @@ export default function BattlePage() {
                   <span className="ml-2 text-reject">−{fmt(myStat.penalty)}</span>
                 )}
               </span>
-              <span className="text-[10px] text-muted">
+              <span className="text-[11px] text-muted">
                 {t('battle.missedTimes', { n: myStat.missed })}
               </span>
             </div>
@@ -345,7 +415,7 @@ export default function BattlePage() {
                 )}
                 <span className="text-rival">✓{rivalStat.done}/{rivalStat.total}</span>
               </span>
-              <span className="text-[10px] text-muted">
+              <span className="text-[11px] text-muted">
                 {t('battle.missedTimes', { n: rivalStat.missed })}
               </span>
             </div>
@@ -354,8 +424,99 @@ export default function BattlePage() {
       </section>
       )}
 
+      {/* BUGUN — sahifadagi eng muhim ish, tablodan darhol keyin */}
+      {live && !negotiating && (
+        <section className="px-5 pt-6">
+          <h2 className="mb-2 text-xs font-semibold tracking-[0.14em] text-muted uppercase">
+            {t('battle.expectedToday')}
+          </h2>
+          <GraceBanner />
+          <div className="space-y-2">
+            {today?.map((task) => {
+              const chip = statusChip(task.status, t)
+              const done = task.status === 'approved' || task.status === 'auto_approved'
+              const waiting = task.status === 'pending'
+              const rejected = task.status === 'rejected'
+              const actionable = !done && !waiting
+              return (
+                <div key={task.challenge.id} className="rounded-2xl border border-line bg-surface">
+                  <button
+                    type="button"
+                    disabled={!actionable}
+                    onClick={() => openProof(task.challenge)}
+                    className="flex min-h-14 w-full items-center gap-3 px-4 py-3 text-left transition active:scale-[0.98] disabled:active:scale-100"
+                  >
+                    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-surface-2 text-xl">
+                      {task.challenge.icon}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className={`block truncate font-medium ${done ? 'text-muted' : ''}`}>
+                        {nameOf(task.challenge.template_key, task.challenge.name)}
+                      </span>
+                      {(task.challenge.remind_at || rejected) && (
+                        <span className={`block text-xs leading-snug ${rejected ? 'text-reject' : 'text-muted'}`}>
+                          {rejected
+                            ? t('today.rejectedHint', { name: rivalName })
+                            : `⏰ ${task.challenge.remind_at}`}
+                        </span>
+                      )}
+                    </span>
+                    <span className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold ${chip.cls}`}>
+                      {chip.label}
+                    </span>
+                  </button>
+                  {rejected && task.completion_id && (
+                    <div className="border-t border-line px-4 py-1 text-right">
+                      <button
+                        type="button"
+                        disabled={dispute.isPending}
+                        onClick={async () => {
+                          const ok = await confirmAction({
+                            message: t('crud.disputeConfirm'),
+                            confirm: t('verify.dispute'),
+                            cancel: t('crud.cancel'),
+                          })
+                          if (ok) dispute.mutate(task.completion_id!)
+                        }}
+                        className="min-h-10 text-xs font-medium text-muted underline disabled:opacity-50"
+                      >
+                        ⚑ {t('today.disputeInstead')}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+            {today && today.length === 0 && (
+              <p className="rounded-2xl border border-line bg-surface px-4 py-4 text-sm text-muted">
+                {t('today.nothingToday')}
+              </p>
+            )}
+          </div>
+
+          {toVerify > 0 && (
+            <button
+              type="button"
+              onClick={() => navigate('/activity')}
+              className="mt-3 flex min-h-14 w-full items-center gap-3 rounded-2xl border border-rival/40 bg-rival/10 px-4 text-left transition active:scale-[0.98]"
+            >
+              <span className="text-xl">👀</span>
+              <span className="min-w-0 flex-1 text-sm font-medium">
+                {t('today.verifyRival', { name: rivalName, count: toVerify })}
+              </span>
+              <span className="text-muted">›</span>
+            </button>
+          )}
+        </section>
+      )}
+
+      {/* Kecha unutilganlar — bugun ham yuborsa bo'ladi (SPEC §18) */}
+      {live && !negotiating && (
+        <LateTasks context={{ key: 'battle', id: data.battle.id }} className="pt-6" />
+      )}
+
       {/* Garov — nima uchun o'ynayapmiz, kim jazo chizig'iga yaqin */}
-      {!finished && !negotiating && data.stakes && (
+      {live && !negotiating && data.stakes && (
         <StakesCard
           stakes={data.stakes}
           me={me?.habits}
@@ -365,9 +526,9 @@ export default function BattlePage() {
       )}
 
       {/* Takliflar (pending challenge'lar) */}
-      {!finished && !negotiating && data.challenges.some((c) => c.pending) && (
-        <section className="rise-in px-5 pt-6" style={{ animationDelay: '0.08s' }}>
-          <h2 className="mb-2 text-xs tracking-[0.18em] text-muted uppercase">
+      {live && !negotiating && data.challenges.some((c) => c.pending) && (
+        <section className="px-5 pt-6">
+          <h2 className="mb-2 text-xs font-semibold tracking-[0.14em] text-muted uppercase">
             🆕 {t('crud.proposals')}
           </h2>
           <div className="space-y-2">
@@ -389,12 +550,13 @@ export default function BattlePage() {
                       )}
                     </div>
                     {mine ? (
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-1">
                         <span className="text-xs text-muted">⏳ {t('crud.waiting')}</span>
                         <button
                           type="button"
                           onClick={() => removeCh.mutate(ch.id)}
-                          className="grid h-8 w-8 place-items-center rounded-full bg-reject/15 text-reject"
+                          aria-label={t('crud.delete')}
+                          className="grid h-10 w-10 place-items-center rounded-full text-reject"
                         >
                           ✕
                         </button>
@@ -404,16 +566,19 @@ export default function BattlePage() {
                         <button
                           type="button"
                           onClick={() => respond.mutate({ id: ch.id, accept: false })}
-                          className="grid h-9 w-9 place-items-center rounded-full bg-reject/15 text-reject transition active:scale-90"
+                          className="min-h-10 rounded-full border border-reject/40 px-3 text-xs font-semibold text-reject transition active:scale-95"
                         >
-                          ✕
+                          {t('crud.rejectShort')}
                         </button>
                         <button
                           type="button"
-                          onClick={() => respond.mutate({ id: ch.id, accept: true })}
-                          className="grid h-9 w-9 place-items-center rounded-full bg-approve/15 text-approve transition active:scale-90"
+                          onClick={() => {
+                            haptic.success()
+                            respond.mutate({ id: ch.id, accept: true })
+                          }}
+                          className="min-h-10 rounded-full bg-approve px-3 text-xs font-semibold text-bg transition active:scale-95"
                         >
-                          ✓
+                          {t('crud.acceptShort')}
                         </button>
                       </div>
                     )}
@@ -424,144 +589,85 @@ export default function BattlePage() {
         </section>
       )}
 
-      {/* Batafsil */}
-      <section className="rise-in px-5 pt-6" style={{ animationDelay: '0.12s' }}>
-        <div className="mb-1 flex items-center justify-between">
-          <h2 className="text-xs tracking-[0.18em] text-muted uppercase">
-            {t('battle.byChallenge')}
-          </h2>
-          {!finished && !negotiating && (
-            <button
-              type="button"
-              onClick={() => {
-                setEditCh(null)
-                setChOpen(true)
-              }}
-              className="rounded-full bg-you/15 px-3 py-1 text-xs font-semibold text-you transition active:scale-95"
-            >
-              ＋ Challenge
-            </button>
-          )}
-        </div>
-        <div className="divide-y divide-line rounded-2xl border border-line bg-surface px-4">
-          {data.challenges.filter((c) => !c.pending).map((ch) => {
-            const y = me?.breakdown?.[ch.id] ?? 0
-            const r = rival?.breakdown?.[ch.id] ?? 0
-            const total = Math.max(y + r, 1)
-            const youLead = y >= r
-            return (
+      {/* Odatlar bo'yicha hisob */}
+      {!cancelled && !awaitingRival && !negotiating && (
+        <section className="px-5 pt-6">
+          <div className="mb-2 flex items-center justify-between">
+            <h2 className="text-xs font-semibold tracking-[0.14em] text-muted uppercase">
+              {t('battle.byChallenge')}
+            </h2>
+            {live && (
               <button
-                key={ch.id}
                 type="button"
                 onClick={() => {
-                  setEditCh(ch)
+                  setEditCh(null)
                   setChOpen(true)
                 }}
-                className="flex w-full items-center gap-3 py-2.5 text-left transition active:opacity-70"
+                className="min-h-9 rounded-full bg-you/15 px-3 text-xs font-semibold text-you transition active:scale-95"
               >
-                <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-surface-2 text-lg">
-                  {ch.icon}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="mb-1 flex items-center justify-between">
-                    <span className="truncate text-sm font-medium">
-                      {nameOf(ch.template_key, ch.name)}
-                    </span>
-                    <span className="tabular font-mono text-sm">
-                      <span className={youLead ? 'text-you' : 'text-muted'}>{y}</span>
-                      <span className="mx-1 text-muted">—</span>
-                      <span className={!youLead ? 'text-rival' : 'text-muted'}>{r}</span>
-                    </span>
-                  </div>
-                  {ch.description && (
-                    <p className="mb-1.5 truncate text-xs text-muted">{ch.description}</p>
-                  )}
-                  <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
-                    <div
-                      className="h-full bg-you"
-                      style={{ width: `${(y / total) * 100}%` }}
-                    />
-                    <div className="h-full flex-1 bg-rival" />
-                  </div>
-                </div>
+                ＋ {t('battle.addHabit')}
               </button>
-            )
-          })}
-        </div>
-      </section>
-
-      {/* Kecha unutilganlar — bugun ham yuborsa bo'ladi (SPEC §18) */}
-      {!finished && !negotiating && (
-        <LateTasks context={{ key: 'battle', id: data.battle.id }} className="pt-6" />
+            )}
+          </div>
+          <div className="divide-y divide-line rounded-2xl border border-line bg-surface px-4">
+            {data.challenges.filter((c) => !c.pending).map((ch) => {
+              const y = me?.breakdown?.[ch.id] ?? 0
+              const r = rival?.breakdown?.[ch.id] ?? 0
+              const youPct = y + r === 0 ? 50 : (y / (y + r)) * 100
+              const youLead = y >= r
+              return (
+                <div key={ch.id} className="flex w-full items-center gap-3 py-2.5">
+                  <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-surface-2 text-lg">
+                    {ch.icon}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="mb-1 flex items-center justify-between gap-2">
+                      <span className="truncate text-sm font-medium">
+                        {nameOf(ch.template_key, ch.name)}
+                      </span>
+                      <span className="tabular shrink-0 font-mono text-sm">
+                        <span className={youLead ? 'text-you' : 'text-muted'}>{y}</span>
+                        <span className="mx-1 text-muted">—</span>
+                        <span className={!youLead ? 'text-rival' : 'text-muted'}>{r}</span>
+                      </span>
+                    </div>
+                    {ch.description && (
+                      <p className="mb-1.5 truncate text-xs text-muted">{ch.description}</p>
+                    )}
+                    <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
+                      <div className="h-full bg-you" style={{ width: `${youPct}%` }} />
+                      <div className="h-full flex-1 bg-rival" />
+                    </div>
+                  </div>
+                  {live && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditCh(ch)
+                        setChOpen(true)
+                      }}
+                      aria-label={t('crud.editChallenge')}
+                      className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-muted transition active:scale-90"
+                    >
+                      ✎
+                    </button>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </section>
       )}
 
-      {/* Bugun kutilyapti — tugagan yoki hali boshlanmagan duelda isbot qabul qilinmaydi */}
-      {!finished && !negotiating && !data.late_day && (
-      <section className="rise-in px-5 pt-6" style={{ animationDelay: '0.22s' }}>
-        <h2 className="mb-2 text-xs tracking-[0.18em] text-muted uppercase">
-          {t('battle.expectedToday')}
-        </h2>
-        <GraceBanner />
-        <div className="space-y-2">
-          {today?.map((task) => {
-            const chip = statusChip(task.status, t)
-            const done =
-              task.status === 'approved' || task.status === 'auto_approved'
-            const rejected = task.status === 'rejected'
-            return (
-              <div
-                key={task.challenge.id}
-                className="flex items-center gap-3 rounded-2xl border border-line bg-surface px-4 py-3 transition"
-              >
-                <button
-                  type="button"
-                  disabled={done}
-                  onClick={() =>
-                    navigate(
-                      `/battle/${data.battle.id}/proof/${task.challenge.id}?type=${task.challenge.proof_type ?? 'camera'}`,
-                    )
-                  }
-                  className="flex flex-1 items-center gap-3 text-left transition active:scale-[0.98] disabled:opacity-60"
-                >
-                  <span className="text-lg">{task.challenge.icon}</span>
-                  <span className="flex-1 text-sm">
-                    {nameOf(task.challenge.template_key, task.challenge.name)}
-                    {task.challenge.remind_at && (
-                      <span className="tabular ml-2 font-mono text-[11px] text-muted">
-                        ⏰ {task.challenge.remind_at}
-                      </span>
-                    )}
-                  </span>
-                </button>
-                {rejected && task.completion_id ? (
-                  <button
-                    type="button"
-                    disabled={dispute.isPending}
-                    onClick={() => {
-                      if (!window.confirm(t('crud.disputeConfirm'))) return
-                      dispute.mutate(task.completion_id!)
-                    }}
-                    className="rounded-full bg-you/15 px-2.5 py-1 text-xs font-medium text-you transition active:scale-95 disabled:opacity-50"
-                  >
-                    ⚑ {t('verify.dispute')}
-                  </button>
-                ) : (
-                  <span
-                    className={`rounded-full px-2.5 py-1 text-xs font-medium ${chip.cls}`}
-                  >
-                    {chip.label}
-                  </span>
-                )}
-              </div>
-            )
-          })}
-          {today && today.length === 0 && (
-            <p className="rounded-2xl border border-line bg-surface px-4 py-4 text-sm text-muted">
-              {t('activity.empty')}
-            </p>
-          )}
-        </div>
-      </section>
+      {/* Taslim bo'lish / bekor qilish — asosiy oqimdan chetda, eng pastda */}
+      {!finished && !cancelled && (
+        <ForfeitButton
+          battle={data.battle}
+          rivalName={rivalName}
+          hasRival={hasRival}
+          owePrize={data.stakes ? rivalPrize : null}
+          penalty={agreedPenalty}
+        />
       )}
 
       <div className="h-6" />
@@ -570,12 +676,14 @@ export default function BattlePage() {
         battleId={data.battle.id}
         open={chOpen}
         edit={editCh}
+        rivalName={hasRival ? rivalName : undefined}
         onClose={() => setChOpen(false)}
       />
 
       <BattleSettingsModal
         battle={data.battle}
         isCreator={me?.user.id === data.battle.created_by}
+        hasRival={hasRival}
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         onDeleted={() => navigate('/', { replace: true })}

@@ -72,7 +72,7 @@ export default function StakeInputs({
                     key={idea}
                     type="button"
                     onClick={() => onChange({ ...value, [kind]: on ? '' : idea })}
-                    className={`shrink-0 rounded-full border px-3 py-1.5 text-xs whitespace-nowrap transition active:scale-95 ${
+                    className={`min-h-10 shrink-0 rounded-full border px-3 py-1.5 text-xs whitespace-nowrap transition active:scale-95 ${
                       on ? tone.chip : 'border-line bg-surface-2 text-muted'
                     }`}
                   >

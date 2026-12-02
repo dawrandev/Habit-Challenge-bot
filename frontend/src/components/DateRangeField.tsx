@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { addDaysISO, daysBetween, todayISO } from '../lib/dates'
+import { MAX_DAYS } from './CreateHabitUtils'
 
 /**
  * Davr tanlash — boshlanish va tugash sanasi.
@@ -12,8 +13,6 @@ import { addDaysISO, daysBetween, todayISO } from '../lib/dates'
  * o'zining kalendarini ochadi, til va hafta boshi tizimdan keladi. O'z
  * kalendarimizni yozish shu tekin narsalarni qo'ldan chiqarardi.
  */
-const MAX_DAYS = 365
-
 export type DateRangeValue = { start: string; end: string }
 
 const PRESETS = [
@@ -55,13 +54,13 @@ export default function DateRangeField({
   }
 
   const field =
-    'w-full rounded-2xl border bg-surface px-4 py-3 text-text outline-none focus:border-you [color-scheme:dark]'
+    'w-full min-w-0 rounded-2xl border bg-surface px-3 py-3 text-sm text-text outline-none focus:border-you [color-scheme:dark]'
 
   return (
     <div>
       <div className="mb-2 flex gap-2">
-        <label className="flex-1">
-          <span className="mb-1.5 block text-[10px] tracking-[0.16em] text-muted uppercase">
+        <label className="min-w-0 flex-1">
+          <span className="mb-1.5 block text-[11px] font-semibold tracking-[0.14em] text-muted uppercase">
             {t('period.start')}
           </span>
           <input
@@ -73,8 +72,8 @@ export default function DateRangeField({
           />
         </label>
 
-        <label className="flex-1">
-          <span className="mb-1.5 block text-[10px] tracking-[0.16em] text-muted uppercase">
+        <label className="min-w-0 flex-1">
+          <span className="mb-1.5 block text-[11px] font-semibold tracking-[0.14em] text-muted uppercase">
             {t('period.end')}
           </span>
           <input
@@ -98,7 +97,7 @@ export default function DateRangeField({
               key={p.days}
               type="button"
               onClick={() => applyPreset(p.days)}
-              className={`flex-1 rounded-xl border py-1.5 text-xs transition active:scale-95 ${
+              className={`min-h-10 flex-1 rounded-xl border text-xs font-medium transition active:scale-95 ${
                 active
                   ? 'border-you bg-you/10 text-you'
                   : 'border-line bg-surface text-muted'

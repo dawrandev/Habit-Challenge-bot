@@ -88,11 +88,14 @@ export default function BattleResultCard({
   const draw = result.is_draw
   const won = result.you_won
 
+  const forfeited = !!result.forfeited_by
   const headline = draw
     ? t('result.draw')
     : won
       ? t('result.youWon')
-      : t('result.youLost')
+      : result.you_forfeited
+        ? t('result.youForfeited')
+        : t('result.youLost')
 
   const accent = draw
     ? 'var(--color-muted)'
@@ -109,12 +112,12 @@ export default function BattleResultCard({
           background: `radial-gradient(120% 90% at 50% 0%, color-mix(in oklab, ${accent} 16%, transparent) 0%, var(--color-surface) 62%)`,
         }}
       >
-        <p className="text-[10px] tracking-[0.22em] text-muted uppercase">
-          {t('result.finished')}
+        <p className="text-[11px] font-semibold tracking-[0.18em] text-muted uppercase">
+          {forfeited ? t('result.finishedByForfeit') : t('result.finished')}
         </p>
 
         <p className="trophy-pop my-1 text-5xl">
-          {draw ? '🤝' : won ? '🏆' : '🏁'}
+          {draw ? '🤝' : won ? '🏆' : result.you_forfeited ? '🏳️' : '🏁'}
         </p>
 
         <h2
@@ -124,6 +127,11 @@ export default function BattleResultCard({
           {headline}
         </h2>
         <p className="mt-0.5 mb-4 truncate text-xs text-muted">{title}</p>
+        {forfeited && won && (
+          <p className="-mt-2 mb-4 text-sm text-muted">
+            {t('result.rivalForfeited', { name: rival?.user.first_name ?? '—' })} 🏳️
+          </p>
+        )}
 
         {/* Yakuniy tablo */}
         <div className="flex items-center justify-center gap-5">
@@ -144,7 +152,7 @@ export default function BattleResultCard({
                 {fmt(rivalScore)}
               </span>
             </span>
-            <span className="mt-1 text-[10px] tracking-[0.18em] text-muted uppercase">
+            <span className="mt-1 text-[11px] tracking-[0.14em] text-muted uppercase">
               {t('result.finalScore')}
             </span>
           </div>

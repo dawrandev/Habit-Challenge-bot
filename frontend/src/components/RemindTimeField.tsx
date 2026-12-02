@@ -30,11 +30,11 @@ export default function RemindTimeField({
       <button
         type="button"
         onClick={() => onChange(suggest(templateKey))}
-        className="flex w-full items-center gap-2 rounded-xl border border-dashed border-line px-3 py-2 text-xs text-muted transition active:scale-[0.98]"
+        className="flex min-h-10 w-full items-center gap-2 rounded-xl border border-dashed border-line px-3 py-2 text-xs text-muted transition active:scale-[0.98]"
       >
         <span>⏰</span>
         <span className="flex-1 text-left">{t('remind.add')}</span>
-        <span className="text-[10px]">{t('remind.optional')}</span>
+        <span className="text-[11px]">{t('remind.optional')}</span>
       </button>
     )
   }
@@ -54,7 +54,7 @@ export default function RemindTimeField({
           type="button"
           onClick={() => onChange(null)}
           aria-label={t('remind.remove')}
-          className="grid h-7 w-7 place-items-center rounded-full text-muted"
+          className="-my-1.5 -mr-2 grid h-10 w-10 place-items-center rounded-full text-muted"
         >
           ✕
         </button>

@@ -186,7 +186,10 @@ export function useCreateQuest() {
         method: 'POST',
         body: JSON.stringify(vars),
       }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['quests'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['quests'] })
+      qc.invalidateQueries({ queryKey: ['habits'] })
+    },
   })
 }
 
@@ -210,6 +213,8 @@ export function useAcceptQuestInvite() {
 export function useSubmitQuestProof(questId: number | string) {
   const qc = useQueryClient()
   return useMutation({
+    // Sahifa xatoni o'zi ko'rsatadi (qayta yuborish tugmasi bilan)
+    meta: { silentError: true },
     mutationFn: (vars: { challengeId: number; blob: Blob; note?: string; day?: string }) => {
       const fd = new FormData()
       fd.append('challenge_id', String(vars.challengeId))

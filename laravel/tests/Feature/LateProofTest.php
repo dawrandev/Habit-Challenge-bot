@@ -211,6 +211,19 @@ class LateProofTest extends TestCase
             ->assertJsonPath('0.context.id', $battle->id);
     }
 
+    public function test_today_tasks_lists_all_of_todays_habits_with_status(): void
+    {
+        ['battle' => $battle, 'challenge' => $sport] = $this->battle(1, 5);
+        $this->submit($sport, null);
+
+        $this->asTg(self::TG_ME)->getJson('/api/today-tasks')
+            ->assertOk()
+            ->assertJsonCount(1)
+            ->assertJsonPath('0.challenge.id', $sport->id)
+            ->assertJsonPath('0.status', 'pending')
+            ->assertJsonPath('0.context.id', $battle->id);
+    }
+
     public function test_battle_closes_right_after_its_last_day_ends(): void
     {
         // Oxirgi kun — bugun: hali ochiq, bugungi isbot yuboriladi

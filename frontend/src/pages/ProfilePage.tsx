@@ -65,7 +65,8 @@ function ArchiveRow({
 }) {
   const cls = {
     approve: 'bg-approve/15 text-approve',
-    rival: 'bg-rival/15 text-rival',
+    // Yutqazish — raqib rangi emas (u "raqib"ni bildiradi), so'ndirilgan qizil
+    rival: 'bg-reject/12 text-reject/90',
     muted: 'bg-muted/15 text-muted',
   }[tone]
 
@@ -229,7 +230,7 @@ export default function ProfilePage() {
 
       {/* Arxiv */}
       <section className="px-5 pt-5">
-        <h2 className="mb-2 text-xs tracking-[0.18em] text-muted uppercase">
+        <h2 className="mb-2 text-xs font-semibold tracking-[0.14em] text-muted uppercase">
           {t('profile.archive')}
         </h2>
 
@@ -256,13 +257,17 @@ export default function ProfilePage() {
                     promises.length ? ` · 🤝 ${kept}/${promises.length}` : ''
                   }`}
                   badge={
-                    draw
-                      ? t('result.draw')
-                      : won
-                        ? t('result.won')
-                        : t('result.lost')
+                    b.battle.status === 'cancelled'
+                      ? t('result.cancelledBadge')
+                      : draw
+                        ? t('result.draw')
+                        : won
+                          ? t('result.won')
+                          : b.result?.you_forfeited
+                            ? t('result.forfeitedBadge')
+                            : t('result.lost')
                   }
-                  tone={draw ? 'muted' : won ? 'approve' : 'rival'}
+                  tone={b.battle.status === 'cancelled' || draw ? 'muted' : won ? 'approve' : 'rival'}
                 />
               )
             })}
