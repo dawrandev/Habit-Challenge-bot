@@ -470,7 +470,6 @@
   },
   "habits": {
     "mine": "My habits",
-    "templates": "Templates",
     "custom": "Write your own habit",
     "customPlaceholder": "Habit name, e.g. 20-minute run",
     "add": "Add habit",

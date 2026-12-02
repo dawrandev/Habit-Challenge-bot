@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDeleteHabit, useHabits, type ChallengeInput, type SavedHabit } from '../lib/api'
-import { ICON_SET, TEMPLATES } from '../lib/challenges'
+import { ICON_SET } from '../lib/challenges'
 import { confirmAction, haptic } from '../lib/telegram'
 import { toast } from '../lib/toast'
 import {
@@ -17,10 +17,6 @@ import {
 /** Birinchi ko'rinadigan saqlangan odatlar soni — qolgani "Hammasi" ortida. */
 const SAVED_PREVIEW = 8
 
-function templateInput(key: string, icon: string): ChallengeInput {
-  return { template_key: key, name: '', icon, cadence: 'daily', weekdays: [] }
-}
-
 function customInput(name: string, icon: string): ChallengeInput {
   return { template_key: null, name, icon, cadence: 'daily', weekdays: [] }
 }
@@ -32,8 +28,8 @@ const chipBase =
   'flex min-h-11 items-center gap-2 rounded-2xl border px-3 py-2 text-left text-sm transition active:scale-[0.97]'
 
 /**
- * Odat tanlash — avval saqlangan odatlar ("Mening odatlarim"), keyin tayyor
- * shablonlar, oxirida o'zingnikini yozish.
+ * Odat tanlash — avval saqlangan odatlar ("Mening odatlarim"), keyin o'z
+ * odatingni yozish.
  *
  * `single` — bitta odat tanlanadi (yugurayotgan duelga odat qo'shish oynasi):
  * chip bosilsa tanlov almashadi, yozilgan nom esa darhol tanlov bo'ladi.
@@ -67,9 +63,7 @@ export default function HabitPicker({
   const [iconsOpen, setIconsOpen] = useState(false)
 
   const saved = habits.data ?? []
-  const savedKeys = new Set(saved.map(habitKey))
   const selectedKeys = new Set(selected.map(habitKey))
-  const templates = TEMPLATES.filter((tpl) => !savedKeys.has(`tpl:${tpl.key}`))
   const visibleSaved = showAll ? saved : saved.slice(0, SAVED_PREVIEW)
   const full = !single && selected.length >= max
 
@@ -264,34 +258,6 @@ export default function HabitPicker({
           )}
         </div>
       ) : null}
-
-      {/* Tayyor shablonlar — saqlanganlarda bo'lganlari ko'rsatilmaydi */}
-      {templates.length > 0 && (
-        <div>
-          <p className={sectionLabel}>{t('habits.templates')}</p>
-          <div className="flex flex-wrap gap-2">
-            {templates.map((tpl) => {
-              const item = templateInput(tpl.key, tpl.icon)
-              const on = selectedKeys.has(habitKey(item))
-              return (
-                <button
-                  key={tpl.key}
-                  type="button"
-                  onClick={() => toggle(item, 'template')}
-                  aria-pressed={on}
-                  className={`${chipBase} ${
-                    on ? 'border-you bg-you/10 text-you' : 'border-line bg-surface text-text'
-                  }`}
-                >
-                  <span className="text-lg leading-none">{tpl.icon}</span>
-                  <span className="font-medium">{t(`tpl.${tpl.key}`)}</span>
-                  {on && <span className="ml-0.5 text-xs">✓</span>}
-                </button>
-              )
-            })}
-          </div>
-        </div>
-      )}
 
       {/* O'z odatingni yoz — belgi bitta tugma, setka faqat bosilganda */}
       <div>

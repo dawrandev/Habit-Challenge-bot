@@ -470,7 +470,6 @@
   },
   "habits": {
     "mine": "Alışkanlıklarım",
-    "templates": "Hazır şablonlar",
     "custom": "Kendi alışkanlığını yaz",
     "customPlaceholder": "Alışkanlık adı, örn: 20 dakika koşu",
     "add": "Alışkanlık ekle",

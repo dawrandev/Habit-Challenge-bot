@@ -29,7 +29,7 @@ const seg = (on: boolean) =>
 /**
  * Yugurayotgan duel/missiyaga odat qo'shish yoki mavjud odatni tahrirlash.
  *
- * Yangi odat: `HabitPicker` bitta tanlov rejimida — saqlangan odat, shablon
+ * Yangi odat: `HabitPicker` bitta tanlov rejimida — saqlangan odat
  * yoki o'zingniki; tanlangach sozlamalari ochiladi. Duelda bu taklif —
  * raqib tasdiqlagach qo'shiladi. Missiyada darhol qo'shiladi.
  */
