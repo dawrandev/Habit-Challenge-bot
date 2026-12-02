@@ -48,6 +48,8 @@ class BattleController extends Controller
     {
         $data = $request->validate([
             'stakes' => ['nullable', 'array'],
+            // true — yaratuvchining jazosiga rozi, duel darhol boshlanadi
+            'stakes.agree' => ['sometimes', 'boolean'],
             'stakes.prize' => ['nullable', 'string', 'min:2', 'max:200'],
             'stakes.penalty' => ['nullable', 'string', 'min:2', 'max:200'],
         ]);
@@ -95,6 +97,13 @@ class BattleController extends Controller
         $data = $request->validate(['title' => ['required', 'string', 'max:120']]);
 
         return $this->battles->updateBattle($request->user(), $battle, $data['title']);
+    }
+
+    public function forfeit(Request $request, Battle $battle)
+    {
+        $battle = $this->battles->forfeit($request->user(), $battle);
+
+        return ['ok' => true, 'status' => $battle->status->value];
     }
 
     public function destroy(Request $request, Battle $battle)

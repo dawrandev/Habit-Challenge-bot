@@ -26,10 +26,10 @@ class NotificationService
      *
      * @param  string  $path  ilova ichidagi yo'l, masalan '/battle/5'
      */
-    public function notifyWithApp(int $telegramId, string $text, string $buttonText, string $path = '/'): void
+    public function notifyWithApp(int $telegramId, string $text, string $buttonText, string $path = '/'): bool
     {
         $base = rtrim((string) config('telegram.webapp_url'), '/');
 
-        $this->client->sendWebApp($telegramId, $text, $buttonText, $base.$path);
+        return $this->client->sendWebApp($telegramId, $text, $buttonText, $base.$path);
     }
 }

@@ -30,6 +30,7 @@ class QuestService
     public function __construct(
         private readonly QuestStatsService $stats,
         private readonly NotificationService $notifications,
+        private readonly UserHabitService $habits,
     ) {}
 
     /**
@@ -59,7 +60,10 @@ class QuestService
         ]);
 
         foreach ($challenges as $data) {
-            $quest->challenges()->create($this->challengeAttributes($data, $period->startDate()));
+            $this->habits->remember(
+                $owner,
+                $quest->challenges()->create($this->challengeAttributes($data, $period->startDate())),
+            );
         }
 
         return $quest->fresh(['challenges']);
@@ -307,6 +311,7 @@ class QuestService
         $challenge = $quest->challenges()->create(
             $this->challengeAttributes($data, $start->toDateString()),
         );
+        $this->habits->remember($user, $challenge);
 
         if ($quest->witness_id !== null) {
             $label = $challenge->name !== '' ? $challenge->name : ($challenge->template_key ?? 'challenge');

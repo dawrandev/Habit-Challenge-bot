@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\CompletionController;
 use App\Http\Controllers\Api\ConfigController;
 use App\Http\Controllers\Api\DayController;
 use App\Http\Controllers\Api\DevController;
+use App\Http\Controllers\Api\HabitController;
 use App\Http\Controllers\Api\MeController;
 use App\Http\Controllers\Api\MediaController;
 use App\Http\Controllers\Api\PhotoController;
@@ -31,6 +32,10 @@ Route::middleware(['tg.auth', 'throttle:120,1'])->group(function () {
     Route::get('/me', MeController::class);
     Route::get('/stats', StatsController::class);
 
+    // Saqlangan odatlar — yangi duelda qayta yozmasdan tanlash uchun
+    Route::get('/habits', [HabitController::class, 'index']);
+    Route::delete('/habits/{habit}', [HabitController::class, 'destroy'])->whereNumber('habit');
+
     /*
      * ⚔️ Duel — 1v1, simmetrik: ikkalasi bajaradi, bir-birini tekshiradi.
      */
@@ -41,6 +46,8 @@ Route::middleware(['tg.auth', 'throttle:120,1'])->group(function () {
     Route::get('/battles/{battle}', [BattleController::class, 'show']);
     Route::patch('/battles/{battle}', [BattleController::class, 'update']);
     Route::delete('/battles/{battle}', [BattleController::class, 'destroy']);
+    // Taslim bo'lish (faol duel) yoki bekor qilish (hali boshlanmagan)
+    Route::post('/battles/{battle}/forfeit', [BattleController::class, 'forfeit']);
     Route::get('/battles/{battle}/today', [BattleController::class, 'today']);
     Route::post('/battles/{battle}/challenges', [BattleController::class, 'addChallenge']);
     Route::patch('/battles/{battle}/challenges/{challenge}', [BattleController::class, 'updateChallenge']);

@@ -31,6 +31,7 @@ class BattleService
         private readonly BattleClosingService $closing,
         private readonly BattleStakeService $stakes,
         private readonly StakeObligationService $obligations,
+        private readonly UserHabitService $habits,
     ) {}
 
     /**
@@ -74,6 +75,9 @@ class BattleService
         if ($stakes !== null) {
             $this->stakes->propose($battle, $user, $stakes);
         }
+
+        // Keyingi duelda qayta yozmaslik uchun — odatlar saqlanadi
+        $this->habits->rememberAll($user, $battle->challenges()->get());
 
         return $battle->fresh();
     }
@@ -141,6 +145,12 @@ class BattleService
             'pending' => false,
             'start_date' => $start,
         ]);
+
+        // Endi bu odat ikkalasining ham duelida — ikkalasiga saqlanadi
+        $this->habits->remember($user, $challenge);
+        if ($challenge->proposed_by !== null) {
+            $this->habits->remember((int) $challenge->proposed_by, $challenge);
+        }
 
         $proposer = User::find($challenge->proposed_by);
         if ($proposer) {
@@ -251,6 +261,19 @@ class BattleService
     }
 
     /**
+     * Taslim bo'lish / bekor qilish (har ikkala ishtirokchi) — natija va
+     * raqibga xabar BattleClosingService'da.
+     */
+    public function forfeit(User $user, Battle $battle): Battle
+    {
+        if (! $this->access->isParticipant($battle->id, $user->id)) {
+            throw new AccessDeniedHttpException("Ruxsat yo'q");
+        }
+
+        return $this->closing->forfeit($battle, $user);
+    }
+
+    /**
      * Battle'ni o'chiradi (faqat yaratuvchi) — bog'liq hammasi cascade bilan.
      */
     public function deleteBattle(User $user, Battle $battle): void
@@ -294,15 +317,33 @@ class BattleService
             return $battle;
         }
 
+        // Duel 1v1: bekor qilingan, tugagan yoki allaqachon ikki kishilik
+        // duelga uchinchi odam qo'shilib qolmasin (garovsiz yo'lda ham)
+        if ($battle->status !== BattleStatus::Pending || $battle->participants()->count() >= 2) {
+            throw new ConflictHttpException('Bu taklif endi ochiq emas');
+        }
+
         if (! $battle->hasStakes()) {
             BattleParticipant::create(['battle_id' => $battle->id, 'user_id' => $user->id, 'accepted' => true]);
             $battle->update(['status' => BattleStatus::Active]);
+            $this->habits->rememberAll($user, $battle->challenges()->get());
 
             return $battle;
         }
 
-        if ($battle->status !== BattleStatus::Pending) {
-            throw new ConflictHttpException('Bu taklif endi ochiq emas');
+        // Tez yo'l: yaratuvchining shartlariga rozi — duel darhol boshlanadi
+        if (filter_var($stakes['agree'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
+            DB::transaction(function () use ($battle, $user, $stakes) {
+                BattleParticipant::create(['battle_id' => $battle->id, 'user_id' => $user->id, 'accepted' => true]);
+                $this->stakes->agreeToCreatorTerms($battle, $user, $stakes['prize'] ?? null);
+                $battle->update(['status' => BattleStatus::Negotiating]);
+            });
+
+            $this->habits->rememberAll($user, $battle->challenges()->get());
+            // "Boshlandi" xabari ikkalasiga ham shartlar bilan boradi
+            $this->stakes->startIfSettled($battle->fresh());
+
+            return $battle->fresh();
         }
 
         $prize = trim((string) ($stakes['prize'] ?? ''));
@@ -318,6 +359,8 @@ class BattleService
             $this->stakes->propose($battle, $user, ['prize' => $prize, 'penalty' => $penalty]);
             $battle->update(['status' => BattleStatus::Negotiating]);
         });
+
+        $this->habits->rememberAll($user, $battle->challenges()->get());
 
         $name = e($user->first_name);
         $this->notifications->notify(
@@ -406,6 +449,9 @@ class BattleService
             'winner' => $winner,
             'is_draw' => $winner === null,
             'you_won' => $winner !== null && $winner->id === $me->id,
+            // Taslim bo'lish bilan tugaganmi va kim taslim bo'ldi
+            'forfeited_by' => $battle->forfeited_by,
+            'you_forfeited' => $battle->forfeited_by === $me->id,
             // G'olibning o'z yutug'i; durangda hech kim hech narsa olmaydi
             'prize' => $winner !== null ? $this->stakes->prizeFor($battle, $winner->id) : null,
             'penalty' => $this->stakes->chosenText($battle, StakeKind::Penalty),
@@ -465,7 +511,12 @@ class BattleService
             $result = $this->scoring->forParticipant($battle, $participant->user_id);
             $row = [
                 'user' => $participant->user,
-                'score' => $result['score'],
+                // Tugagan duelda — muhrlangan yakuniy ball. Taslim bo'lingan
+                // duelning davri hali tugamagan bo'lishi mumkin; jonli hisob
+                // keyingi kunlarni "o'tkazib yuborilgan" deb jarima qo'shardi.
+                'score' => $battle->status === BattleStatus::Finished
+                    ? (float) $participant->score
+                    : $result['score'],
                 'is_me' => $participant->user_id === $meId,
             ];
             if ($withBreakdown) {
@@ -521,8 +572,9 @@ class BattleService
             'days_left' => intdiv((int) $seconds, 86400),
             'hours_left' => intdiv((int) $seconds % 86400, 3600),
             // Davr tugagan, lekin kechagi hisobotlar uchun hali ochiq (SPEC §18)
-            'late_day' => $battle->status->isOpen()
-                && Clock::todayLocal()->toDateString() > $battle->end_date->toDateString(),
+            // Duel endi oxirgi kun tugashi bilan yopiladi — "kechagilar kuni" yo'q.
+            // Kalit eski mijozlar uchun qoldirildi.
+            'late_day' => false,
         ];
     }
 }

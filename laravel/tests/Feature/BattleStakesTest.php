@@ -63,9 +63,11 @@ class BattleStakesTest extends TestCase
                 }
             }
 
-            public function notifyWithApp(int $telegramId, string $text, string $buttonText, string $path = '/'): void
+            public function notifyWithApp(int $telegramId, string $text, string $buttonText, string $path = '/'): bool
             {
                 $this->sent[] = ['to' => $telegramId, 'text' => "{$text}\n[{$buttonText} → {$path}]"];
+
+                return true;
             }
         });
     }

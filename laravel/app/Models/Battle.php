@@ -23,13 +23,18 @@ use Illuminate\Support\Carbon;
  * @property int|null $winner_id
  * @property int $penalty_threshold
  * @property string $invite_token
+ * @property int|null $forfeited_by taslim bo'lgan o'yinchi
+ * @property Carbon|null $announced_at natija xabari yetkazilgan payt
  */
 class Battle extends Model implements ProofContext
 {
     protected $fillable = [
         'title', 'status', 'period_days', 'start_date', 'end_date',
         'timezone', 'created_by', 'winner_id', 'invite_token', 'penalty_threshold',
+        'forfeited_by', 'announced_at',
     ];
+
+    protected $hidden = ['announced_at'];
 
     protected function casts(): array
     {
@@ -38,6 +43,8 @@ class Battle extends Model implements ProofContext
             'start_date' => 'date:Y-m-d',
             'end_date' => 'date:Y-m-d',
             'penalty_threshold' => 'integer',
+            'forfeited_by' => 'integer',
+            'announced_at' => 'datetime',
         ];
     }
 

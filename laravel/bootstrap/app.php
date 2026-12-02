@@ -24,15 +24,15 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withSchedule(function (Schedule $schedule): void {
-        // Kunlik yopish ilova kuni almashgandan KEYIN yugurishi SHART.
-        // Kun 04:00 da almashsa-yu cron 00:05 da yugursa, o'sha paytda
-        // "bugun" hali kechagi kun bo'ladi va yopilish bir kunga kechikardi.
-        // Manba — App\Support\Clock::dayStartHour().
-        $closeAt = sprintf('%02d:05', max(0, min(23, (int) config('telegram.day_start_hour', 0))));
-
+        // Yopish ilova kuni almashgandan KEYIN yugurishi SHART (kun
+        // `day_start_hour` da almashadi — App\Support\Clock). Har soatning
+        // 5-daqiqasida yuguradi: kun almashgach 5 daqiqada duel yopiladi va
+        // natija yuboriladi; bitta yugurish o'tib ketsa ham keyingisi tutadi,
+        // yetkazilmagan natija xabarlari ham qayta yuboriladi. Hammasi
+        // idempotent — qayta yugurish hech narsani ikki marta qilmaydi.
         $schedule->command(CloseDayCommand::class)
-            ->dailyAt($closeAt)
-            ->timezone(config('telegram.timezone'));
+            ->hourlyAt(5)
+            ->withoutOverlapping();
 
         // Har soatda — 24s o'tgan tekshiruvlarni auto-tasdiq (SPEC §11)
         $schedule->command(AutoApproveCommand::class)->hourly();

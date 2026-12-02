@@ -49,9 +49,11 @@ class ReminderTest extends TestCase
                 parent::__construct(new TelegramClient);
             }
 
-            public function notifyWithApp(int $telegramId, string $text, string $buttonText, string $path = '/'): void
+            public function notifyWithApp(int $telegramId, string $text, string $buttonText, string $path = '/'): bool
             {
                 $this->sent[] = ['to' => $telegramId, 'text' => $text, 'path' => $path];
+
+                return true;
             }
         });
 

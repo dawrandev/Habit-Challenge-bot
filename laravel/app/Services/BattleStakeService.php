@@ -58,6 +58,35 @@ class BattleStakeService
     }
 
     /**
+     * Do'st yaratuvchining jazosiga darhol rozi bo'ladi — ovoz berish va
+     * tanga bosqichisiz duel shu zahoti boshlanadi (eng ko'p uchraydigan yo'l).
+     *
+     * Yutuq: do'st o'zinikini aytmasa, yaratuvchining yutug'i ikkala tomonga
+     * ham amal qiladi ("kim yutsa — o'sha").
+     *
+     * Chaqiruvchi tranzaksiya ichida: ishtirokchi qo'shilgandan keyin.
+     */
+    public function agreeToCreatorTerms(Battle $battle, User $user, ?string $prize): void
+    {
+        $creatorStakes = $battle->stakes()->where('proposed_by', $battle->created_by)->get();
+        $penalty = $creatorStakes->firstWhere('kind', StakeKind::Penalty);
+        $creatorPrize = $creatorStakes->firstWhere('kind', StakeKind::Prize);
+        if ($penalty === null || $creatorPrize === null) {
+            throw new ConflictHttpException('Yaratuvchining shartlari topilmadi');
+        }
+
+        $prize = trim((string) $prize);
+
+        BattleStake::updateOrCreate(
+            ['battle_id' => $battle->id, 'kind' => StakeKind::Prize->value, 'proposed_by' => $user->id],
+            ['text' => $prize !== '' ? $prize : $creatorPrize->text],
+        );
+        $penalty->update(['chosen_via' => StakeDecision::Agreement]);
+
+        $battle->unsetRelation('stakes');
+    }
+
+    /**
      * O'z variantini o'zgartiradi — duel boshlanmaguncha.
      *
      * Jazo bo'yicha OVOZLAR bekor qilinadi: eski matnga berilgan ovoz

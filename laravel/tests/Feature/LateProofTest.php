@@ -211,26 +211,26 @@ class LateProofTest extends TestCase
             ->assertJsonPath('0.context.id', $battle->id);
     }
 
-    public function test_battle_stays_open_one_extra_day_for_the_last_days_proof(): void
+    public function test_battle_closes_right_after_its_last_day_ends(): void
     {
-        // Oxirgi kun — kecha
-        ['battle' => $battle, 'challenge' => $challenge] = $this->battle(3, -1);
+        // Oxirgi kun — bugun: hali ochiq, bugungi isbot yuboriladi
+        ['battle' => $battle, 'challenge' => $challenge] = $this->battle(3, 0);
 
         app(BattleClosingService::class)->runDailyClose();
-        $this->assertSame(BattleStatus::Active, $battle->fresh()->status, 'kechagilar kuni hali yopilmaydi');
+        $this->assertSame(BattleStatus::Active, $battle->fresh()->status, 'oxirgi kun tugamaguncha ochiq');
 
-        // Bugun davrdan tashqarida — bugungi vazifa yo'q, lekin kechagi bor
-        $this->asTg(self::TG_ME)->getJson("/api/battles/{$battle->id}/today")->assertExactJson([]);
-        $this->asTg(self::TG_ME)->getJson('/api/late-tasks')->assertJsonCount(1);
+        $last = $this->submit($challenge, null);
 
-        $late = $this->submit($challenge, $this->yesterday());
-
-        // Ertasiga yopiladi — tekshirilmagan isbot ham hisobga kiradi
+        // Oxirgi kun tugadi (kun almashdi) — duel KECHIKMASDAN yopiladi,
+        // tekshirilmagan isbot ham hisobga kiradi
         $this->travel(1)->days();
         app(BattleClosingService::class)->runDailyClose();
 
         $this->assertSame(BattleStatus::Finished, $battle->fresh()->status);
-        $this->assertSame(CompletionStatus::AutoApproved, $late->fresh()->status);
+        $this->assertSame(CompletionStatus::AutoApproved, $last->fresh()->status);
+
+        // Yopilgan duelga kechagi kun uchun ham isbot qabul qilinmaydi
+        $this->asTg(self::TG_ME)->getJson('/api/late-tasks')->assertJsonCount(0);
     }
 
     public function test_today_is_still_sent_without_a_day(): void

@@ -32,20 +32,69 @@ class TelegramClient
         return "{$this->base}/bot{$this->token}/{$name}";
     }
 
-    public function sendMessage(int|string $chatId, string $text): void
+    /**
+     * @return bool yetkazildimi (yoki qayta urinishning ma'nosi yo'qmi — bot
+     *              bloklangan va h.k.). false — vaqtincha xato, keyin qayta urinsa bo'ladi.
+     */
+    public function sendMessage(int|string $chatId, string $text): bool
+    {
+        return $this->deliver($chatId, $text);
+    }
+
+    /**
+     * sendMessage — xatolarni JIM yutmaydi.
+     *
+     * Avval Telegram 4xx javob qaytarsa ham hech narsa yozilmasdi va xabar
+     * izsiz yo'qolardi (masalan, ismdagi "<" HTML'ni buzganda). Endi:
+     *   - har qanday muvaffaqiyatsizlik log'ga yoziladi;
+     *   - HTML parse xatosida xabar oddiy matn sifatida qayta yuboriladi.
+     *
+     * @param  array<string, mixed>|null  $replyMarkup
+     */
+    private function deliver(int|string $chatId, string $text, ?array $replyMarkup = null): bool
     {
         if (! $this->enabled()) {
-            return;
+            return true;
+        }
+
+        $payload = ['chat_id' => $chatId, 'text' => $text, 'parse_mode' => 'HTML'];
+        if ($replyMarkup !== null) {
+            $payload['reply_markup'] = $replyMarkup;
         }
 
         try {
-            Http::asJson()->post($this->method('sendMessage'), [
+            $response = Http::asJson()->timeout(15)->post($this->method('sendMessage'), $payload);
+
+            if ($response->successful()) {
+                return true;
+            }
+
+            $description = (string) $response->json('description', '');
+
+            if ($response->status() === 400 && str_contains($description, "can't parse entities")) {
+                unset($payload['parse_mode']);
+                // Faqat Telegram teglari olinadi — "<3" kabi matn saqlansin
+                $plain = (string) preg_replace('#</?(b|strong|i|em|u|ins|s|strike|del|code|pre|tg-spoiler|blockquote|a)(\s[^>]*)?>#i', '', $text);
+                $payload['text'] = html_entity_decode($plain, ENT_QUOTES | ENT_HTML5);
+                $retry = Http::asJson()->timeout(15)->post($this->method('sendMessage'), $payload);
+                if ($retry->successful()) {
+                    return true;
+                }
+                $description = (string) $retry->json('description', $description);
+            }
+
+            Log::warning('telegram.sendMessage rejected', [
                 'chat_id' => $chatId,
-                'text' => $text,
-                'parse_mode' => 'HTML',
+                'status' => $response->status(),
+                'description' => $description,
             ]);
+
+            // 429 va 5xx — vaqtincha; 4xx (bloklangan, chat yo'q) — qayta urinish befoyda
+            return $response->status() !== 429 && $response->status() < 500;
         } catch (\Throwable $e) {
-            Log::warning('telegram.sendMessage failed', ['error' => $e->getMessage()]);
+            $this->logFailure('sendMessage', $e);
+
+            return false;
         }
     }
 
@@ -81,27 +130,14 @@ class TelegramClient
     /**
      * WebApp tugmasi bilan xabar (bot /start) — SPEC §2, §14.
      */
-    public function sendWebApp(int|string $chatId, string $text, string $buttonText, string $url): void
+    public function sendWebApp(int|string $chatId, string $text, string $buttonText, string $url): bool
     {
-        if (! $this->enabled()) {
-            return;
-        }
-
         // Eslatmalar ham shu yo'ldan ketadi — tarmoq uzilishi cron'ni yiqitmasin
-        try {
-            Http::asJson()->post($this->method('sendMessage'), [
-                'chat_id' => $chatId,
-                'text' => $text,
-                'parse_mode' => 'HTML',
-                'reply_markup' => [
-                    'inline_keyboard' => [[
-                        ['text' => $buttonText, 'web_app' => ['url' => $url]],
-                    ]],
-                ],
-            ]);
-        } catch (\Throwable $e) {
-            Log::warning('telegram.sendWebApp failed', ['error' => $e->getMessage()]);
-        }
+        return $this->deliver($chatId, $text, [
+            'inline_keyboard' => [[
+                ['text' => $buttonText, 'web_app' => ['url' => $url]],
+            ]],
+        ]);
     }
 
     public function getFilePath(string $fileId): ?string
