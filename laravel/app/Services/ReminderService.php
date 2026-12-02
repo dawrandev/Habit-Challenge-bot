@@ -105,8 +105,40 @@ class ReminderService
         $today = Clock::todayLocal()->toDateString();
         $closesAt = sprintf('%02d:00', Clock::dayStartHour());
 
-        return $this->digest('evening', $today, fn (User $u) => $this->tasks->unsent($u, $today), fn (string $list) => "🌙 Kun yakunlanmoqda — bugungi hisobotlarni yubor:\n\n{$list}\n\n"
-            ."Kun {$closesAt} da yopiladi. Ulgurmasang — ertaga kechagi kun uchun ham yuborsa bo'ladi.");
+        return $this->digest('evening', $today, fn (User $u) => $this->tasks->unsent($u, $today), fn (string $list, array $items) => "🌙 Kun yakunlanmoqda — bugungi hisobotlarni yubor:\n\n{$list}\n\n"
+            .$this->eveningFooter($items, $today, $closesAt));
+    }
+
+    /**
+     * Duel oxirgi kuni tugashi bilan yopiladi — u uchun "ertaga yuborsa
+     * bo'ladi" deyish noto'g'ri (ertaga isbot qabul qilinmaydi).
+     *
+     * @param  list<array{context: mixed, challenge: Challenge}>  $items
+     */
+    private function eveningFooter(array $items, string $today, string $closesAt): string
+    {
+        $lastDay = [];
+        $other = 0;
+        foreach ($items as $t) {
+            $ctx = $t['context'];
+            if ($ctx instanceof Battle && $ctx->end_date?->toDateString() === $today) {
+                $lastDay[$ctx->id] = e($ctx->title);
+            } else {
+                $other++;
+            }
+        }
+
+        if ($lastDay === []) {
+            return "Kun {$closesAt} da yopiladi. Ulgurmasang — ertaga kechagi kun uchun ham yuborsa bo'ladi.";
+        }
+
+        $titles = '«'.implode('», «', $lastDay).'»';
+        if ($other === 0) {
+            return "⚠️ Bugun {$titles} duelining oxirgi kuni — {$closesAt} da duel yopiladi, keyin isbot qabul qilinmaydi.";
+        }
+
+        return "Kun {$closesAt} da yopiladi. Ulgurmasang — ertaga kechagi kun uchun ham yuborsa bo'ladi.\n"
+            ."⚠️ Faqat {$titles} — oxirgi kun: u uchun ertaga yuborib bo'lmaydi.";
     }
 
     /** Ertalabki eslatma — kecha yuborilmaganlar. */
@@ -153,7 +185,7 @@ class ReminderService
 
             $this->notifications->notifyWithApp(
                 (int) $user->telegram_id,
-                $compose(implode("\n", $lines)),
+                $compose(implode("\n", $lines), $items),
                 self::BUTTON,
                 count($contexts) === 1 ? $contexts[0] : '/',
             );

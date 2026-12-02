@@ -202,6 +202,17 @@ class ReminderTest extends TestCase
         $this->assertStringContainsString('Erta turish', $this->sent[0]['text']);
     }
 
+    public function test_evening_digest_on_battles_last_day_does_not_promise_tomorrow(): void
+    {
+        $challenge = $this->battle(challenge: ['remind_at' => null]);
+        $challenge->battle->update(['end_date' => '2026-10-20']);
+
+        $this->assertSame(2, $this->reminders()->evening($this->at('2026-10-20 23:00')));
+
+        $this->assertStringContainsString('oxirgi kuni', $this->sent[0]['text']);
+        $this->assertStringNotContainsString('ertaga', $this->sent[0]['text']);
+    }
+
     public function test_morning_reminder_lists_yesterdays_forgotten_proofs(): void
     {
         $this->battle(challenge: ['remind_at' => null]);
